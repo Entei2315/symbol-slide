@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -190,4 +191,9 @@ def verify_all_levels() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http", host="127.0.0.1", port=8000, path="/mcp")
+    mcp.run(
+        transport="streamable-http",
+        host=os.environ.get("MCP_HOST", "localhost"),
+        port=int(os.environ.get("MCP_PORT", "8000")),
+        path="/mcp",
+    )

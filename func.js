@@ -322,36 +322,12 @@
   }
 
   function computeDestination(symbol, direction) {
-    const level = state.currentLevel;
-    const [dr, dc] = DIRECTION_VECTORS[direction];
-    let [r, c] = state.tiles[symbol];
-
-    const walls = new Set((level.walls || []).map(([wr, wc]) => `${wr},${wc}`));
-    const occupied = new Set();
-    for (const [otherSym, [or, oc]] of Object.entries(state.tiles)) {
-      if (otherSym !== symbol) occupied.add(`${or},${oc}`);
-    }
-
-    const isFree = (nr, nc) =>
-      nr >= 0 &&
-      nr < level.rows &&
-      nc >= 0 &&
-      nc < level.cols &&
-      !walls.has(`${nr},${nc}`) &&
-      !occupied.has(`${nr},${nc}`);
-
-    if (level.slide_mode === "single_step") {
-      if (isFree(r + dr, c + dc)) {
-        r += dr;
-        c += dc;
-      }
-    } else {
-      while (isFree(r + dr, c + dc)) {
-        r += dr;
-        c += dc;
-      }
-    }
-    return [r, c];
+    return window.SymbolSlideSolver.computeDestination(
+      state.currentLevel,
+      state.tiles,
+      symbol,
+      direction
+    );
   }
 
   function attemptSlide(symbol, direction) {
@@ -430,53 +406,51 @@
     setStatus("Board reset.");
   }
 
-  async function requestHint() {
+  function requestHint() {
     if (!state.currentLevel || state.solved) return;
     els.hintBtn.disabled = true;
     setStatus("Consulting the solver…");
-    try {
-      const resp = await fetch("/api/hint", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          level_id: state.currentLevel.id,
-          tiles: state.tiles,
-        }),
-      });
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}`);
-      }
-      const data = await resp.json();
-      if (data.solved) {
-        setStatus("Puzzle is already solved!");
-        return;
-      }
-      if (!data.solvable || !data.next_move) {
-        state.hint = null;
-        render();
-        setStatus(
-          "No solution reachable from this position — try Undo or Reset.",
-          "warn"
-        );
-        return;
-      }
 
-      state.hint = data.next_move;
-      state.selectedSymbol = data.next_move.symbol;
-      render();
-      const label = SYMBOL_META[data.next_move.symbol]?.label || data.next_move.symbol;
-      const dir = DIRECTION_NAMES[data.next_move.direction] || data.next_move.direction;
-      setStatus(
-        `Hint: Slide ${label} ${dir} (${data.remaining_moves} optimal move${
-          data.remaining_moves === 1 ? "" : "s"
-        } remaining).`,
-        "hint"
-      );
-    } catch (err) {
-      setStatus(`Hint unavailable: ${err.message}`, "warn");
-    } finally {
-      els.hintBtn.disabled = false;
-    }
+    const requestedLevelId = state.currentLevel.id;
+    const requestedTiles = cloneTiles(state.tiles);
+
+    window.setTimeout(() => {
+      try {
+        if (!state.currentLevel || state.currentLevel.id !== requestedLevelId || state.solved) {
+          return;
+        }
+        const data = window.SymbolSlideSolver.getHint(state.currentLevel, requestedTiles);
+        if (data.solved) {
+          setStatus("Puzzle is already solved!");
+          return;
+        }
+        if (!data.solvable || !data.next_move) {
+          state.hint = null;
+          render();
+          setStatus(
+            "No solution reachable from this position — try Undo or Reset.",
+            "warn"
+          );
+          return;
+        }
+
+        state.hint = data.next_move;
+        state.selectedSymbol = data.next_move.symbol;
+        render();
+        const label = SYMBOL_META[data.next_move.symbol]?.label || data.next_move.symbol;
+        const dir = DIRECTION_NAMES[data.next_move.direction] || data.next_move.direction;
+        setStatus(
+          `Hint: Slide ${label} ${dir} (${data.remaining_moves} optimal move${
+            data.remaining_moves === 1 ? "" : "s"
+          } remaining).`,
+          "hint"
+        );
+      } catch (err) {
+        setStatus(`Hint unavailable: ${err.message}`, "warn");
+      } finally {
+        els.hintBtn.disabled = false;
+      }
+    }, 0);
   }
 
   function onCellClick(r, c) {
@@ -652,10 +626,11 @@
 
   async function init() {
     try {
-      const resp = await fetch("/api/levels");
+      const resp = await fetch("./levels.json");
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const payload = await resp.json();
-      state.levels = payload.levels || [];
+      const rawLevels = Array.isArray(payload) ? payload : payload.levels || [];
+      state.levels = rawLevels.map((lvl) => window.SymbolSlideSolver.enrichLevel(lvl));
       if (state.levels.length === 0) {
         setStatus("No levels found in levels.json.", "warn");
         return;
