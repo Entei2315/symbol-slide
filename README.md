@@ -1,5 +1,4 @@
 # Symbol Slide
-
 A sliding symbol puzzle game with a pure static web UI (HTML/CSS/JS) and a Python BFS/A* solver, level generator, and test suite.
 
 ## Play Locally (Static Web UI)
